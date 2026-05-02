@@ -1,0 +1,659 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SAMD: Teaching Agents What to Forget</title>
+<link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display:ital@0;1&family=DM+Sans:wght@300;400;500&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --espresso: #1C1108;
+    --walnut: #3D2314;
+    --copper: #C4956A;
+    --cream: #F7F0E6;
+    --sand: #EDE3D3;
+    --fog: #F2EDE5;
+    --keep: #3A7D5C;
+    --prune: #A83232;
+    --promote2: #2B5FA3;
+    --promote1: #5C3D99;
+    --archive: #7A6845;
+    --decay: #B87820;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    font-family: 'DM Sans', sans-serif;
+    background: var(--cream);
+    color: var(--espresso);
+    overflow-x: hidden;
+  }
+
+  /* NAV */
+  nav {
+    position: fixed; top: 0; left: 0; right: 0; z-index: 100;
+    padding: 1.2rem 3rem;
+    display: flex; justify-content: space-between; align-items: center;
+    background: rgba(247,240,230,0.92);
+    backdrop-filter: blur(12px);
+    border-bottom: 1px solid rgba(196,149,106,0.2);
+  }
+  .nav-logo {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 13px; font-weight: 500;
+    letter-spacing: 0.12em;
+    color: var(--walnut); opacity: 0.7;
+  }
+  .nav-links { display: flex; gap: 2.5rem; list-style: none; }
+  .nav-links a {
+    font-size: 13px; font-weight: 400;
+    color: var(--walnut); opacity: 0.6;
+    text-decoration: none; transition: opacity 0.2s;
+  }
+  .nav-links a:hover { opacity: 1; }
+
+  /* HERO */
+  .hero {
+    min-height: 100vh;
+    display: flex; flex-direction: column;
+    justify-content: center; align-items: flex-start;
+    padding: 8rem 3rem 4rem;
+    position: relative; overflow: hidden;
+  }
+  .hero-bg {
+    position: absolute; inset: 0; z-index: 0;
+    background:
+      radial-gradient(ellipse 60% 50% at 80% 40%, rgba(196,149,106,0.12) 0%, transparent 60%),
+      radial-gradient(ellipse 40% 60% at 20% 80%, rgba(61,35,20,0.06) 0%, transparent 50%);
+  }
+  .hero-tag {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px; font-weight: 500;
+    letter-spacing: 0.15em; text-transform: uppercase;
+    color: var(--copper); margin-bottom: 2rem; z-index: 1;
+    opacity: 0; animation: fadeUp 0.8s 0.2s forwards;
+  }
+  .hero h1 {
+    font-family: 'DM Serif Display', serif;
+    font-size: clamp(3.5rem, 8vw, 7rem);
+    line-height: 1.0; color: var(--espresso);
+    z-index: 1; max-width: 900px;
+    opacity: 0; animation: fadeUp 0.9s 0.4s forwards;
+  }
+  .hero h1 em { font-style: italic; color: var(--copper); }
+  .hero-sub {
+    margin-top: 2.5rem;
+    font-size: 1.15rem; font-weight: 300;
+    line-height: 1.7; max-width: 580px;
+    color: var(--walnut);
+    opacity: 0; animation: fadeUp 0.9s 0.6s forwards; z-index: 1;
+  }
+  .hero-stats {
+    display: flex; gap: 4rem; margin-top: 4rem; z-index: 1;
+    opacity: 0; animation: fadeUp 0.9s 0.8s forwards;
+  }
+  .stat-item { display: flex; flex-direction: column; gap: 0.3rem; }
+  .stat-num {
+    font-family: 'DM Serif Display', serif;
+    font-size: 3rem; color: var(--espresso); line-height: 1;
+  }
+  .stat-num span { color: var(--copper); }
+  .stat-label {
+    font-size: 12px; font-weight: 400;
+    color: var(--walnut); opacity: 0.6; letter-spacing: 0.05em;
+  }
+  .hero-cta {
+    display: flex; gap: 1rem; margin-top: 3.5rem; z-index: 1;
+    opacity: 0; animation: fadeUp 0.9s 1s forwards;
+  }
+  .btn-primary {
+    padding: 0.9rem 2.2rem;
+    background: var(--espresso); color: var(--cream);
+    font-size: 14px; font-weight: 500; border: none;
+    border-radius: 2px; cursor: pointer; text-decoration: none;
+    transition: background 0.2s, transform 0.15s;
+  }
+  .btn-primary:hover { background: var(--walnut); transform: translateY(-1px); }
+  .btn-ghost {
+    padding: 0.9rem 2.2rem;
+    background: transparent; color: var(--espresso);
+    font-size: 14px; font-weight: 400;
+    border: 1px solid rgba(61,35,20,0.3);
+    border-radius: 2px; cursor: pointer; text-decoration: none;
+    transition: border-color 0.2s, transform 0.15s;
+  }
+  .btn-ghost:hover { border-color: var(--espresso); transform: translateY(-1px); }
+  .scroll-hint {
+    position: absolute; bottom: 2.5rem; left: 3rem;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px; color: var(--walnut); opacity: 0.35;
+    letter-spacing: 0.1em;
+    animation: pulse 2.5s ease-in-out infinite;
+  }
+
+  /* SECTIONS */
+  section {
+    padding: 6rem 3rem;
+    max-width: 1100px; margin: 0 auto;
+  }
+  .section-tag {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px; font-weight: 500;
+    letter-spacing: 0.18em; text-transform: uppercase;
+    color: var(--copper); margin-bottom: 1.2rem; display: block;
+  }
+  .section-title {
+    font-family: 'DM Serif Display', serif;
+    font-size: clamp(2rem, 4vw, 3.2rem);
+    line-height: 1.15; color: var(--espresso); margin-bottom: 1.5rem;
+  }
+  .section-body {
+    font-size: 1.05rem; font-weight: 300;
+    line-height: 1.8; color: var(--walnut); max-width: 680px;
+  }
+
+  /* PROBLEM */
+  .problem-grid {
+    display: grid; grid-template-columns: repeat(3, 1fr);
+    gap: 1.5px; margin-top: 3.5rem;
+    background: rgba(61,35,20,0.12);
+  }
+  .problem-card {
+    background: var(--cream);
+    padding: 2.5rem 2rem;
+    position: relative; overflow: hidden;
+  }
+  .problem-icon {
+    font-family: 'DM Serif Display', serif;
+    font-size: 2.8rem; color: var(--copper);
+    margin-bottom: 1.2rem; display: block; line-height: 1;
+  }
+  .problem-title { font-weight: 500; font-size: 1rem; color: var(--espresso); margin-bottom: 0.6rem; }
+  .problem-desc { font-size: 0.88rem; font-weight: 300; color: var(--walnut); line-height: 1.6; }
+  .problem-card::before {
+    content: ''; position: absolute;
+    bottom: 0; left: 0; right: 0; height: 3px;
+    background: var(--copper); opacity: 0; transition: opacity 0.3s;
+  }
+  .problem-card:hover::before { opacity: 1; }
+
+  /* INSIGHT */
+  .insight-block {
+    background: var(--espresso); padding: 5rem 3rem; margin: 0; max-width: 100%;
+  }
+  .insight-block .inner { max-width: 1100px; margin: 0 auto; }
+  .insight-quote {
+    font-family: 'DM Serif Display', serif;
+    font-size: clamp(1.8rem, 3.5vw, 3rem);
+    color: var(--cream); line-height: 1.3; font-style: italic;
+  }
+  .insight-quote em { color: var(--copper); font-style: normal; }
+  .insight-attr {
+    margin-top: 2rem;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px; color: var(--copper); letter-spacing: 0.1em;
+  }
+  .waste-callout {
+    margin-top: 3rem; display: flex; gap: 4rem; align-items: flex-start;
+  }
+  .waste-num {
+    font-family: 'DM Serif Display', serif;
+    font-size: 5rem; color: var(--copper); line-height: 1; flex-shrink: 0;
+  }
+  .waste-text {
+    font-size: 1rem; font-weight: 300;
+    color: rgba(247,240,230,0.75); line-height: 1.7; padding-top: 0.8rem;
+  }
+  .waste-text strong { color: var(--cream); font-weight: 500; }
+
+  /* GAP TABLE */
+  .gap-table { width: 100%; border-collapse: collapse; margin-top: 3rem; font-size: 0.9rem; }
+  .gap-table th {
+    text-align: left; padding: 1rem 1.2rem;
+    font-weight: 500; font-size: 12px;
+    letter-spacing: 0.08em; text-transform: uppercase;
+    color: var(--walnut); opacity: 0.6;
+    border-bottom: 1px solid rgba(61,35,20,0.15);
+  }
+  .gap-table td {
+    padding: 1.1rem 1.2rem;
+    border-bottom: 1px solid rgba(61,35,20,0.08);
+    color: var(--espresso);
+  }
+  .gap-table tr:last-child td { border-bottom: none; }
+  .gap-table .highlight-row td { background: rgba(196,149,106,0.1); font-weight: 500; }
+  .gap-table .highlight-row td:first-child { border-left: 3px solid var(--copper); }
+  .check { color: var(--keep); font-weight: 500; }
+  .cross { color: var(--prune); font-weight: 400; opacity: 0.5; }
+
+  /* LABELS */
+  .labels-grid {
+    display: grid; grid-template-columns: 1fr 1fr;
+    gap: 1px; margin-top: 3rem;
+    background: rgba(61,35,20,0.1);
+  }
+  .label-card {
+    background: var(--cream); padding: 2rem 1.8rem;
+    display: flex; gap: 1.2rem; align-items: flex-start;
+    transition: background 0.25s; cursor: default;
+  }
+  .label-card:hover { background: var(--fog); }
+  .label-badge {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px; font-weight: 500; letter-spacing: 0.1em;
+    padding: 0.35rem 0.75rem; border-radius: 2px;
+    flex-shrink: 0; margin-top: 0.1rem;
+  }
+  .badge-keep { background: rgba(58,125,92,0.12); color: var(--keep); }
+  .badge-prune { background: rgba(168,50,50,0.12); color: var(--prune); }
+  .badge-p2 { background: rgba(43,95,163,0.12); color: var(--promote2); }
+  .badge-p1 { background: rgba(92,61,153,0.12); color: var(--promote1); }
+  .badge-archive { background: rgba(122,104,69,0.12); color: var(--archive); }
+  .badge-decay { background: rgba(184,120,32,0.12); color: var(--decay); }
+  .label-desc { font-size: 0.9rem; font-weight: 300; color: var(--walnut); line-height: 1.5; }
+  .label-desc strong { font-weight: 500; color: var(--espresso); display: block; margin-bottom: 0.2rem; }
+
+  /* HARD NEGATIVES */
+  .hn-visual { margin-top: 3rem; background: var(--sand); padding: 3rem; }
+  .hn-row { display: flex; align-items: center; gap: 1.5rem; margin-bottom: 1.5rem; }
+  .hn-box { flex: 1; padding: 1.2rem 1.5rem; font-size: 0.88rem; line-height: 1.5; }
+  .hn-box.old { background: rgba(168,50,50,0.08); border-left: 3px solid var(--prune); color: var(--walnut); }
+  .hn-box.new { background: rgba(58,125,92,0.08); border-left: 3px solid var(--keep); color: var(--walnut); }
+  .hn-box .ts {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px; letter-spacing: 0.1em;
+    opacity: 0.5; margin-bottom: 0.4rem; display: block;
+  }
+  .hn-arrow { font-size: 1.5rem; color: var(--copper); flex-shrink: 0; }
+  .hn-label {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px; letter-spacing: 0.1em;
+    padding: 0.3rem 0.8rem; border-radius: 2px; flex-shrink: 0;
+  }
+  .hn-label.hard { background: rgba(168,50,50,0.12); color: var(--prune); }
+  .hn-label.correct { background: rgba(58,125,92,0.12); color: var(--keep); }
+  .hn-caption {
+    margin-top: 1.5rem;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px; color: var(--walnut); opacity: 0.5;
+    letter-spacing: 0.08em; text-align: center;
+  }
+
+  /* HYPOTHESES */
+  .hyp-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; margin-top: 3rem; }
+  .hyp-card { padding: 2.5rem; border: 1px solid rgba(61,35,20,0.12); position: relative; overflow: hidden; }
+  .hyp-num {
+    font-family: 'DM Serif Display', serif;
+    font-size: 4rem; color: var(--copper); opacity: 0.2;
+    position: absolute; top: 1rem; right: 1.5rem; line-height: 1;
+  }
+  .hyp-label {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px; letter-spacing: 0.15em;
+    color: var(--copper); margin-bottom: 1rem; display: block;
+  }
+  .hyp-title {
+    font-family: 'DM Serif Display', serif;
+    font-size: 1.35rem; margin-bottom: 0.8rem;
+    color: var(--espresso); line-height: 1.3;
+  }
+  .hyp-body { font-size: 0.88rem; font-weight: 300; color: var(--walnut); line-height: 1.6; }
+  .hyp-baseline {
+    margin-top: 1.2rem;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px; color: var(--walnut); opacity: 0.5;
+    padding-top: 1.2rem; border-top: 1px solid rgba(61,35,20,0.1);
+  }
+
+  /* CONTRIBUTIONS */
+  .contrib-list { margin-top: 3.5rem; display: flex; flex-direction: column; gap: 0; }
+  .contrib-item {
+    display: flex; gap: 3rem; align-items: flex-start;
+    padding: 2.5rem 0; border-bottom: 1px solid rgba(61,35,20,0.1);
+  }
+  .contrib-num {
+    font-family: 'DM Serif Display', serif;
+    font-size: 1.2rem; color: var(--copper);
+    flex-shrink: 0; padding-top: 0.2rem; width: 2.5rem;
+  }
+  .contrib-title { font-weight: 500; font-size: 1.05rem; color: var(--espresso); margin-bottom: 0.5rem; }
+  .contrib-desc { font-size: 0.9rem; font-weight: 300; color: var(--walnut); line-height: 1.7; }
+
+  /* CTA */
+  .cta-block {
+    background: var(--espresso); padding: 6rem 3rem;
+    margin: 0; max-width: 100%; text-align: center;
+  }
+  .cta-block .inner { max-width: 700px; margin: 0 auto; }
+  .cta-block h2 {
+    font-family: 'DM Serif Display', serif;
+    font-size: clamp(2rem, 4vw, 3.2rem);
+    color: var(--cream); margin-bottom: 1.5rem;
+  }
+  .cta-block p {
+    font-size: 1rem; font-weight: 300;
+    color: rgba(247,240,230,0.7); line-height: 1.8;
+    margin-bottom: 1.2rem; text-align: left;
+  }
+  .cta-badges {
+    display: flex; justify-content: center;
+    gap: 1rem; flex-wrap: wrap; margin-top: 2.5rem;
+  }
+  .cta-badge {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px; letter-spacing: 0.1em;
+    padding: 0.5rem 1.2rem;
+    border: 1px solid rgba(196,149,106,0.4);
+    color: var(--copper); border-radius: 2px;
+  }
+
+  /* FOOTER */
+  footer {
+    padding: 2.5rem 3rem;
+    display: flex; justify-content: space-between; align-items: center;
+    border-top: 1px solid rgba(61,35,20,0.1);
+    font-size: 12px; color: var(--walnut); opacity: 0.5;
+  }
+  footer .mono { font-family: 'JetBrains Mono', monospace; }
+
+  .divider { height: 1px; background: rgba(61,35,20,0.1); max-width: 1100px; margin: 0 auto; }
+
+  /* ANIMATIONS */
+  @keyframes fadeUp {
+    from { opacity: 0; transform: translateY(24px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  @keyframes pulse {
+    0%, 100% { opacity: 0.35; }
+    50% { opacity: 0.6; }
+  }
+  .reveal { opacity: 0; transform: translateY(20px); transition: opacity 0.7s ease, transform 0.7s ease; }
+  .reveal.visible { opacity: 1; transform: translateY(0); }
+</style>
+</head>
+<body>
+
+<nav>
+  <span class="nav-logo">SAMD · 2026</span>
+  <ul class="nav-links">
+    <li><a href="#problem">Problem</a></li>
+    <li><a href="#dataset">Dataset</a></li>
+    <li><a href="#method">Method</a></li>
+    <li><a href="#hypotheses">Claims</a></li>
+    <li><a href="#contact">Vision</a></li>
+  </ul>
+</nav>
+
+<div class="hero">
+  <div class="hero-bg"></div>
+  <span class="hero-tag">Synthetic Agent Memory Dataset · 2026</span>
+  <h1>Teaching Agents<br><em>What to Forget</em></h1>
+  <p class="hero-sub">Every AI agent today remembers too much and understands too little. SAMD is the first benchmark that gives agents ground-truth labels for what to keep, what to prune, and what to let go, turning consolidation from a runtime guess into something a model can actually learn.</p>
+  <div class="hero-stats">
+    <div class="stat-item">
+      <span class="stat-num">93<span>%</span></span>
+      <span class="stat-label">retry-loop reduction</span>
+    </div>
+    <div class="stat-item">
+      <span class="stat-num">30<span>%</span></span>
+      <span class="stat-label">memory footprint reduction</span>
+    </div>
+    <div class="stat-item">
+      <span class="stat-num">19<span>K</span></span>
+      <span class="stat-label">labeled memory entries</span>
+    </div>
+    <div class="stat-item">
+      <span class="stat-num">6</span>
+      <span class="stat-label">consolidation label classes</span>
+    </div>
+  </div>
+  <div class="hero-cta">
+    <a href="#dataset" class="btn-primary">Explore the Dataset</a>
+    <a href="#contact" class="btn-ghost">The Vision</a>
+  </div>
+  <span class="scroll-hint">scroll</span>
+</div>
+
+<div id="problem">
+<section class="reveal">
+  <span class="section-tag">The Problem</span>
+  <h2 class="section-title">Long-horizon agents that store everything remember nothing.</h2>
+  <p class="section-body">The standard approach (store everything, retrieve the most similar) breaks down across three independent failure modes that compound over time. Every existing benchmark misses them entirely because it only tests retrieval, never the store itself.</p>
+</section>
+<div style="max-width:1100px;margin:0 auto;padding:0 3rem 6rem;">
+  <div class="problem-grid reveal">
+    <div class="problem-card">
+      <span class="problem-icon">∞</span>
+      <div class="problem-title">Memory Bloat</div>
+      <div class="problem-desc">The vector store grows without bound. By episode 50, the context window is noise. No entry is ever retired. The agent drowns in its own history.</div>
+    </div>
+    <div class="problem-card">
+      <span class="problem-icon">↺</span>
+      <div class="problem-title">Repetition Loops</div>
+      <div class="problem-desc">Failed approaches are retried indefinitely because failure traces are never flagged. The agent re-discovers the same dead ends on every new task.</div>
+    </div>
+    <div class="problem-card">
+      <span class="problem-icon">⊘</span>
+      <div class="problem-title">Knowledge Staleness</div>
+      <div class="problem-desc">Retrievers rank by semantic similarity, not temporal truth. A preference from six months ago surfaces as confidently as today's. Stale knowledge poisons fresh decisions.</div>
+    </div>
+  </div>
+</div>
+</div>
+
+<div class="insight-block">
+  <div class="inner">
+    <p class="insight-quote">"Every sleep cycle an agent runs generates thousands of ground-truth consolidation decisions. Every system built so far <em>throws them away.</em>"</p>
+    <div class="insight-attr">The core insight behind SAMD</div>
+    <div class="waste-callout">
+      <div class="waste-num">0</div>
+      <div class="waste-text">That is how many of those labels exist in any current benchmark. Not because the signal is not there. It is produced every time a consolidation system runs. But because <strong>nobody thought to save it.</strong> SAMD saves it. Every KEEP, every PRUNE, every PROMOTE decision becomes a training example. Consolidation stops being an engineering workaround and becomes something a model can learn.</div>
+    </div>
+  </div>
+</div>
+
+<section id="dataset" class="reveal">
+  <span class="section-tag">Capability Gap</span>
+  <h2 class="section-title">The missing piece no one built.</h2>
+  <p class="section-body">Two state-of-the-art systems, PRISM (schema-guided compression) and RSPM (sleep-cycle consolidation), solve different halves of the problem. Neither produces a learned policy. SAMD closes the gap.</p>
+  <table class="gap-table">
+    <thead>
+      <tr>
+        <th>System</th>
+        <th>Retrieves</th>
+        <th>Compresses</th>
+        <th>Prunes / Decays</th>
+        <th>Learned Policy</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>Standard RAG</td>
+        <td class="check">&#10003;</td>
+        <td class="cross">&#10007;</td>
+        <td class="cross">&#10007;</td>
+        <td class="cross">&#10007;</td>
+      </tr>
+      <tr>
+        <td>PRISM (Jayalath et al., EMNLP 2025)</td>
+        <td class="check">&#10003;</td>
+        <td class="check">&#10003;</td>
+        <td class="cross">&#10007;</td>
+        <td class="cross">&#10007;</td>
+      </tr>
+      <tr>
+        <td>RSPM (COLM 2026)</td>
+        <td class="check">&#10003;</td>
+        <td class="check">&#10003;</td>
+        <td class="check">&#10003;</td>
+        <td class="cross">&#10007;</td>
+      </tr>
+      <tr class="highlight-row">
+        <td>SAMD Fine-tuned &larr; Target</td>
+        <td class="check">&#10003;</td>
+        <td class="check">&#10003;</td>
+        <td class="check">&#10003;</td>
+        <td class="check">&#10003;</td>
+      </tr>
+    </tbody>
+  </table>
+</section>
+
+<div class="divider"></div>
+
+<section class="reveal">
+  <span class="section-tag">Label Taxonomy</span>
+  <h2 class="section-title">Six classes. One question: should this have existed?</h2>
+  <p class="section-body">Every benchmark before SAMD asks whether the agent found the right memory. SAMD asks the harder question: whether that memory entry should have been there at all. Six ground-truth labels cover every case.</p>
+  <div class="labels-grid">
+    <div class="label-card">
+      <span class="label-badge badge-keep">KEEP</span>
+      <div class="label-desc"><strong>Retain</strong>Relevant, accurate, current. This entry earns its place in the store.</div>
+    </div>
+    <div class="label-card">
+      <span class="label-badge badge-prune">PRUNE</span>
+      <div class="label-desc"><strong>Delete</strong>Irrelevant, redundant, or actively harmful. Keeping this makes the agent worse.</div>
+    </div>
+    <div class="label-card">
+      <span class="label-badge badge-p2">PROMOTE-L2</span>
+      <div class="label-desc"><strong>Elevate to domain rule</strong>A pattern that recurs across tasks in a domain. Lift it above episodic recall.</div>
+    </div>
+    <div class="label-card">
+      <span class="label-badge badge-p1">PROMOTE-L1</span>
+      <div class="label-desc"><strong>Elevate to universal rule</strong>A pattern that generalizes agent-wide. The agent should apply this everywhere.</div>
+    </div>
+    <div class="label-card">
+      <span class="label-badge badge-archive">ARCHIVE</span>
+      <div class="label-desc"><strong>Dormant</strong>Not useful now, but potentially useful long-term. Store at low priority.</div>
+    </div>
+    <div class="label-card">
+      <span class="label-badge badge-decay">DECAY(t)</span>
+      <div class="label-desc"><strong>Continuous decay weight</strong>Derived from the Ebbinghaus forgetting curve. Truth fades. This models how fast.</div>
+    </div>
+  </div>
+</section>
+
+<div class="divider"></div>
+
+<section id="method" class="reveal">
+  <span class="section-tag">Method</span>
+  <h2 class="section-title">The case that breaks every current agent.</h2>
+  <p class="section-body">A hard negative is a memory entry that looks valid but is temporally wrong. Syntactically correct, semantically plausible, and outdated. No existing benchmark contains them. SAMD generates them systematically by swapping superseded values into active schema slots.</p>
+  <div class="hn-visual">
+    <div class="hn-row">
+      <div class="hn-box old">
+        <span class="ts">6 MONTHS AGO</span>
+        User prefers dark mode. Always apply it.
+      </div>
+      <span class="hn-arrow">&#8594;</span>
+      <div class="hn-box new">
+        <span class="ts">TODAY</span>
+        User switched to light mode last week.
+      </div>
+    </div>
+    <div class="hn-row">
+      <div class="hn-box old">
+        <span class="ts">HARD NEGATIVE, LOOKS VALID</span>
+        "User preferred dark mode" syntactically valid, semantically plausible, temporally wrong.
+      </div>
+      <span class="hn-label hard">PRUNE</span>
+    </div>
+    <div class="hn-row">
+      <div class="hn-box new">
+        <span class="ts">CORRECT ENTRY</span>
+        "User prefers light mode" current ground truth.
+      </div>
+      <span class="hn-label correct">KEEP</span>
+    </div>
+    <p class="hn-caption">Schema-grounded hard negatives: syntactically valid · semantically plausible · temporally incorrect</p>
+  </div>
+</section>
+
+<div class="divider"></div>
+
+<section id="hypotheses" class="reveal">
+  <span class="section-tag">Testable Claims</span>
+  <h2 class="section-title">Two falsifiable hypotheses. Both measurable.</h2>
+  <p class="section-body">SAMD makes specific, verifiable predictions that differentiate it from prior work. If either hypothesis fails, the research direction is falsified. That is the point.</p>
+  <div class="hyp-grid">
+    <div class="hyp-card">
+      <span class="hyp-num">H1</span>
+      <span class="hyp-label">CONSOLIDATION BEATS RETRIEVAL</span>
+      <div class="hyp-title">A learned consolidation policy outperforms RAG on long-horizon QA</div>
+      <div class="hyp-body">A model fine-tuned on SAMD labels will outperform standard RAG on LoCoMo, without any test-time memory management. The difference: it learned what is worth keeping, not just what is most similar.</div>
+      <div class="hyp-baseline">Baseline: RAG with cosine-similarity retrieval, no memory management</div>
+    </div>
+    <div class="hyp-card">
+      <span class="hyp-num">H2</span>
+      <span class="hyp-label">STRUCTURED NEGATIVES WIN</span>
+      <div class="hyp-title">Schema-grounded hard negatives produce steeper learning curves than random negatives</div>
+      <div class="hyp-body">Hard negatives built from structured schema slot-swapping will train better consolidation policies than randomly sampled negatives, demonstrating that compression and consolidation are complementary supervision signals.</div>
+      <div class="hyp-baseline">Baseline: same model architecture, random negatives instead</div>
+    </div>
+  </div>
+</section>
+
+<div class="divider"></div>
+
+<section class="reveal">
+  <span class="section-tag">Expected Contributions</span>
+  <h2 class="section-title">Three things that do not exist yet.</h2>
+  <div class="contrib-list">
+    <div class="contrib-item">
+      <span class="contrib-num">01</span>
+      <div>
+        <div class="contrib-title">SAMD: the dataset itself</div>
+        <div class="contrib-desc">The first corpus where every agentic memory entry carries a ground-truth consolidation label derived from real agent success and failure. Evaluated across 19K SWE-bench issues and 150+ turn long-horizon dialogues from LoCoMo. Planned open release.</div>
+      </div>
+    </div>
+    <div class="contrib-item">
+      <span class="contrib-num">02</span>
+      <div>
+        <div class="contrib-title">Consolidation as a supervised learning objective</div>
+        <div class="contrib-desc">An empirical characterization of memory consolidation as something a model can be trained to do, not just engineered around. If H1 holds, this reframes how the field thinks about long-horizon agent memory at the architecture level.</div>
+      </div>
+    </div>
+    <div class="contrib-item">
+      <span class="contrib-num">03</span>
+      <div>
+        <div class="contrib-title">Schema-grounded hard negative construction</div>
+        <div class="contrib-desc">A novel method for generating temporally adversarial training cases by swapping superseded schema slot values into active memory positions. The first method that unifies structured compression and biological consolidation as complementary supervision signals.</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<div id="contact" class="cta-block">
+  <div class="inner">
+    <h2>This is bigger than one person.</h2>
+    <p>Last week I was at the YC x Google DeepMind event. Demis Hassabis was in the room. The conversation kept circling back to the same thing: agents that cannot learn from their own history are fundamentally limited. The data infrastructure to fix that does not exist yet. I left that room more convinced than ever that SAMD is the right problem at the right time.</p>
+    <p>I have been building this alone: the consolidation system, the label taxonomy, the hard-negative construction method. The pieces are there. But what I need now are people who have seen this problem from the inside. Researchers who have shipped agents into production and watched them fail at memory. People who can tell me where my hypotheses are wrong before I find out the hard way.</p>
+    <div class="cta-badges">
+      <span class="cta-badge">Memory Consolidation</span>
+      <span class="cta-badge">Agentic AI Systems</span>
+      <span class="cta-badge">Ground-Truth Supervision</span>
+      <span class="cta-badge">Long-Horizon Agents</span>
+    </div>
+  </div>
+</div>
+
+<footer>
+  <span class="mono">SAMD · Kargi Chauhan · 2026</span>
+  <span>Teaching Agents What to Forget</span>
+</footer>
+
+<script>
+  const reveals = document.querySelectorAll('.reveal');
+  const observer = new IntersectionObserver((entries) => {
+    entries.forEach(e => {
+      if (e.isIntersecting) {
+        e.target.classList.add('visible');
+        observer.unobserve(e.target);
+      }
+    });
+  }, { threshold: 0.1, rootMargin: '0px 0px -60px 0px' });
+  reveals.forEach(el => observer.observe(el));
+</script>
+</body>
+</html>
